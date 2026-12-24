@@ -1,0 +1,6 @@
+{
+  "name": "PM Job Matcher & Daily Digest",
+  "description": "Matches live job postings matching your keywords, locations, resume, and custom prompt using Gemini, and sends a daily digest.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

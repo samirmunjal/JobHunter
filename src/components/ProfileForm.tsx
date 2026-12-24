@@ -1,0 +1,253 @@
+import React, { useEffect, useState } from "react";
+import { UserProfile } from "../types";
+import { User, Mail, MapPin, Sparkles, FileText, Check, Search, Plus, X, RotateCcw } from "lucide-react";
+import { motion } from "motion/react";
+
+const DEFAULT_MATCHING_PROMPT =
+  "Evaluate each job honestly against the candidate's resume, seniority, core skills, and domain experience. Prioritize roles where the candidate meets most core requirements and clearly highlight any gaps or pivot areas.";
+
+interface ProfileFormProps {
+  profile: UserProfile;
+  onSave: (updated: UserProfile) => Promise<void>;
+  isSaving: boolean;
+}
+
+export default function ProfileForm({ profile, onSave, isSaving }: ProfileFormProps) {
+  const [formData, setFormData] = useState<UserProfile>({
+    ...profile,
+    matchingPrompt: profile.matchingPrompt || DEFAULT_MATCHING_PROMPT
+  });
+  const [customLocation, setCustomLocation] = useState("");
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  const presetLocations = ["Remote", "SF Bay Area", "Utah"];
+
+  useEffect(() => {
+    setFormData({
+      ...profile,
+      matchingPrompt: profile.matchingPrompt || DEFAULT_MATCHING_PROMPT
+    });
+  }, [profile]);
+
+  const handleLocationToggle = (loc: string) => {
+    const updatedLocations = formData.locations.includes(loc)
+      ? formData.locations.filter((l) => l !== loc)
+      : [...formData.locations, loc];
+    setFormData({ ...formData, locations: updatedLocations });
+  };
+
+  const handleAddCustomLocation = () => {
+    const trimmed = customLocation.trim();
+    if (!trimmed) return;
+    if (!formData.locations.some((l) => l.toLowerCase() === trimmed.toLowerCase())) {
+      setFormData({ ...formData, locations: [...formData.locations, trimmed] });
+    }
+    setCustomLocation("");
+  };
+
+  const customSelectedLocations = formData.locations.filter(
+    (loc) => !presetLocations.includes(loc)
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onSave({
+      ...formData,
+      digestEmail: formData.digestEmail || formData.email,
+      matchingPrompt: (formData.matchingPrompt || "").trim() || DEFAULT_MATCHING_PROMPT
+    });
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6" id="profile-form">
+      <div className="bg-[#FDFCFB] border border-[#121212] p-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-[#121212]/20 pb-6 gap-4">
+          <div className="space-y-1">
+            <span className="text-[10px] uppercase tracking-[0.25em] font-bold text-[#706B65] block">Account Metadata</span>
+            <h2 className="text-2xl font-serif font-medium text-[#121212]">Your Candidate Profile</h2>
+            <p className="text-xs text-[#706B65] italic font-serif">Configure search keywords, locations, matching instructions, and resume text</p>
+          </div>
+          
+          <motion.button
+            whileTap={{ scale: 0.98 }}
+            type="submit"
+            disabled={isSaving}
+            className="px-6 py-3 bg-[#121212] hover:bg-black text-white text-xs font-bold uppercase tracking-[0.2em] transition-all flex items-center justify-center space-x-2 disabled:bg-[#121212]/40"
+          >
+            {isSaving ? (
+              <span>Persisting...</span>
+            ) : saveSuccess ? (
+              <span className="flex items-center text-emerald-400">
+                <Check className="h-3.5 w-3.5 mr-1" /> Profile Saved
+              </span>
+            ) : (
+              <span>Save Profile</span>
+            )}
+          </motion.button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-2">
+            <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] block">Full Name</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-[#121212]/50">
+                <User className="h-4 w-4" />
+              </span>
+              <input
+                type="text"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                className="w-full pl-9 pr-4 py-2.5 text-xs font-mono rounded-none border border-[#121212] focus:outline-none focus:bg-[#F5F2EE] transition-all bg-[#FDFCFB]"
+                placeholder="e.g. Jordan Rivera"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] block">Notification Email</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-[#121212]/50">
+                <Mail className="h-4 w-4" />
+              </span>
+              <input
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                className="w-full pl-9 pr-4 py-2.5 text-xs font-mono rounded-none border border-[#121212] focus:outline-none focus:bg-[#F5F2EE] transition-all bg-[#FDFCFB]"
+                placeholder="e.g. you@example.com"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] block">Search Keywords</label>
+            <div className="relative">
+              <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-[#121212]/50">
+                <Search className="h-4 w-4" />
+              </span>
+              <input
+                type="text"
+                value={formData.searchKeywords}
+                onChange={(e) => setFormData({ ...formData, searchKeywords: e.target.value })}
+                className="w-full pl-9 pr-4 py-2.5 text-xs font-mono rounded-none border border-[#121212] focus:outline-none focus:bg-[#F5F2EE] transition-all bg-[#FDFCFB]"
+                placeholder="Leave blank to auto-derive from resume, or enter a role"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] block">Target Locations</label>
+            <div className="flex flex-wrap gap-2">
+              {presetLocations.map((loc) => {
+                const selected = formData.locations.includes(loc);
+                return (
+                  <button
+                    key={loc}
+                    type="button"
+                    onClick={() => handleLocationToggle(loc)}
+                    className={`px-3.5 py-2 text-[10px] uppercase font-bold tracking-wider transition-all flex items-center space-x-1 border ${
+                      selected
+                        ? "bg-[#121212] border-[#121212] text-white"
+                        : "bg-[#F5F2EE] border-[#121212]/20 text-[#121212] hover:bg-[#F5F2EE]/80"
+                    }`}
+                  >
+                    <MapPin className="h-3 w-3" />
+                    <span>{loc}</span>
+                  </button>
+                );
+              })}
+              {customSelectedLocations.map((loc) => (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => handleLocationToggle(loc)}
+                  className="px-3.5 py-2 text-[10px] uppercase font-bold tracking-wider transition-all flex items-center space-x-1 border bg-[#121212] border-[#121212] text-white"
+                  title="Click to remove location"
+                >
+                  <MapPin className="h-3 w-3" />
+                  <span>{loc}</span>
+                  <X className="h-3 w-3 ml-1" />
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2 pt-1">
+              <input
+                type="text"
+                value={customLocation}
+                onChange={(e) => setCustomLocation(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddCustomLocation();
+                  }
+                }}
+                className="flex-1 px-3 py-1.5 text-xs font-mono rounded-none border border-[#121212]/40 focus:border-[#121212] focus:outline-none bg-[#FDFCFB]"
+                placeholder="Add custom city or country (e.g. New York, Austin)"
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomLocation}
+                className="px-3 py-1.5 border border-[#121212] bg-[#F5F2EE] hover:bg-[#121212] hover:text-white text-[10px] font-bold uppercase tracking-wider transition-all inline-flex items-center space-x-1"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] flex items-center space-x-1">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Matching Prompt (Custom Evaluation Instructions)</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => setFormData({ ...formData, matchingPrompt: DEFAULT_MATCHING_PROMPT })}
+              className="text-[9px] uppercase tracking-widest text-[#706B65] hover:text-[#121212] font-bold flex items-center space-x-1"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset Default</span>
+            </button>
+          </div>
+          <textarea
+            value={formData.matchingPrompt || ""}
+            onChange={(e) => setFormData({ ...formData, matchingPrompt: e.target.value })}
+            rows={4}
+            className="w-full p-4 text-xs font-mono rounded-none border border-[#121212] focus:outline-none focus:bg-[#F5F2EE]/30 transition-all bg-[#FDFCFB] resize-y leading-relaxed"
+            placeholder="Tell Gemini how to prioritize, score, and filter roles for you (e.g., focus on consumer AI startups, prefer IC roles, avoid enterprise IT)..."
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] flex items-center space-x-1">
+              <FileText className="h-4 w-4" />
+              <span>Resume Text (Markdown / Plain Text)</span>
+            </label>
+            <span className="text-[9px] uppercase tracking-widest bg-[#F5F2EE] border border-[#121212]/20 text-[#121212] px-2 py-0.5 font-bold flex items-center">
+              <Sparkles className="h-3 w-3 mr-1" /> Gemini Evaluation Engine
+            </span>
+          </div>
+          <textarea
+            value={formData.resumeText}
+            onChange={(e) => setFormData({ ...formData, resumeText: e.target.value })}
+            rows={12}
+            className="w-full p-4 text-xs font-mono rounded-none border border-[#121212] focus:outline-none focus:bg-[#F5F2EE]/30 transition-all bg-[#FDFCFB] resize-y leading-relaxed"
+            placeholder="Paste your clean text resume here..."
+            required
+          />
+        </div>
+
+        <p className="text-[11px] text-[#706B65] font-serif italic border-t border-[#121212]/10 pt-4">
+          Running your own copy? Add <span className="font-mono not-italic text-[10px] text-[#121212]">GEMINI_API_KEY</span> (required for matching) and <span className="font-mono not-italic text-[10px] text-[#121212]">RESEND_API_KEY</span> (for email delivery) in your project&apos;s Secrets panel—never paste API keys into browser forms.
+        </p>
+      </div>
+    </form>
+  );
+}
