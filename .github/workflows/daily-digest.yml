@@ -1,0 +1,35 @@
+name: Daily Job Digest
+
+on:
+  schedule:
+    # Runs every day at 08:05 UTC (just after the 08:00 UTC digest window)
+    - cron: "5 8 * * *"
+  # Allows manual test runs from the GitHub Actions tab
+  workflow_dispatch:
+
+jobs:
+  trigger-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger daily digest endpoint
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "Error: APP_URL repository secret is not set. Add your published app URL in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+          BASE_URL="${APP_URL%/}"
+          ENDPOINT="${BASE_URL}/api/cron/digest"
+
+          if [ -n "$CRON_SECRET" ]; then
+            curl --silent --show-error --fail-with-body --max-time 60 \
+              -H "Authorization: Bearer ${CRON_SECRET}" \
+              "$ENDPOINT"
+          else
+            curl --silent --show-error --fail-with-body --max-time 60 \
+              "$ENDPOINT"
+          fi
+          echo ""
