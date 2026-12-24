@@ -453,7 +453,8 @@ export default function App() {
             {activeTab === "profile" && (
               <ProfileForm 
                 profile={profile} 
-                onSave={handleSaveProfile} 
+                onSave={handleSaveProfile}
+                onProfileUpdated={setProfile}
                 isSaving={isSavingProfile} 
               />
             )}

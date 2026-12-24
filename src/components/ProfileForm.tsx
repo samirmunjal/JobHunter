@@ -1,6 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { UserProfile } from "../types";
-import { User, Mail, MapPin, Sparkles, FileText, Check, Search, Plus, X, RotateCcw } from "lucide-react";
+import {
+  User,
+  Mail,
+  MapPin,
+  Sparkles,
+  FileText,
+  Check,
+  Search,
+  Plus,
+  X,
+  RotateCcw,
+  Upload,
+  RefreshCw,
+  Trash2,
+  Eye,
+  AlertCircle
+} from "lucide-react";
 import { motion } from "motion/react";
 
 const DEFAULT_MATCHING_PROMPT =
@@ -9,16 +25,22 @@ const DEFAULT_MATCHING_PROMPT =
 interface ProfileFormProps {
   profile: UserProfile;
   onSave: (updated: UserProfile) => Promise<void>;
+  onProfileUpdated: (updated: UserProfile) => void;
   isSaving: boolean;
 }
 
-export default function ProfileForm({ profile, onSave, isSaving }: ProfileFormProps) {
+export default function ProfileForm({ profile, onSave, onProfileUpdated, isSaving }: ProfileFormProps) {
   const [formData, setFormData] = useState<UserProfile>({
     ...profile,
     matchingPrompt: profile.matchingPrompt || DEFAULT_MATCHING_PROMPT
   });
   const [customLocation, setCustomLocation] = useState("");
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const presetLocations = ["Remote", "SF Bay Area", "Utah"];
 
@@ -49,6 +71,80 @@ export default function ProfileForm({ profile, onSave, isSaving }: ProfileFormPr
     (loc) => !presetLocations.includes(loc)
   );
 
+  const handleUploadFile = async (file: File) => {
+    setUploadError(null);
+    const allowed = [".pdf", ".docx", ".txt", ".md"];
+    const lowerName = file.name.toLowerCase();
+    if (!allowed.some((ext) => lowerName.endsWith(ext))) {
+      setUploadError("Unsupported file type. Please upload a PDF, DOCX, TXT, or MD document.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setUploadError("File is too large (max 10 MB).");
+      return;
+    }
+
+    setIsUploading(true);
+    try {
+      const body = new FormData();
+      body.append("resume", file);
+      const res = await fetch("/api/profile/resume", {
+        method: "POST",
+        body
+      });
+      const text = await res.text();
+      let data: any;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(`Unexpected server response (HTTP ${res.status}).`);
+      }
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to process resume document.");
+      }
+      setFormData((prev) => ({
+        ...prev,
+        resumeText: data.profile.resumeText,
+        resumeFileName: data.profile.resumeFileName,
+        resumeUploadedAt: data.profile.resumeUploadedAt,
+        derivedRoleTitle: data.profile.derivedRoleTitle,
+        searchKeywords: data.profile.searchKeywords
+      }));
+      onProfileUpdated(data.profile);
+    } catch (err: any) {
+      setUploadError(err?.message || "Failed to upload resume document.");
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveResume = async () => {
+    setUploadError(null);
+    setIsUploading(true);
+    try {
+      const res = await fetch("/api/profile/resume", { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to remove resume.");
+      }
+      setFormData((prev) => ({
+        ...prev,
+        resumeText: "",
+        resumeFileName: "",
+        resumeUploadedAt: null,
+        derivedRoleTitle: "",
+        searchKeywords: data.profile.searchKeywords
+      }));
+      setShowPreview(false);
+      onProfileUpdated(data.profile);
+    } catch (err: any) {
+      setUploadError(err?.message || "Failed to remove resume.");
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await onSave({
@@ -67,7 +163,7 @@ export default function ProfileForm({ profile, onSave, isSaving }: ProfileFormPr
           <div className="space-y-1">
             <span className="text-[10px] uppercase tracking-[0.25em] font-bold text-[#706B65] block">Account Metadata</span>
             <h2 className="text-2xl font-serif font-medium text-[#121212]">Your Candidate Profile</h2>
-            <p className="text-xs text-[#706B65] italic font-serif">Configure search keywords, locations, matching instructions, and resume text</p>
+            <p className="text-xs text-[#706B65] italic font-serif">Configure search keywords, locations, matching instructions, and upload your resume</p>
           </div>
           
           <motion.button
@@ -224,24 +320,129 @@ export default function ProfileForm({ profile, onSave, isSaving }: ProfileFormPr
           />
         </div>
 
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
             <label className="text-[10px] uppercase tracking-[0.2em] font-bold text-[#121212] flex items-center space-x-1">
               <FileText className="h-4 w-4" />
-              <span>Resume Text (Markdown / Plain Text)</span>
+              <span>Resume Document (PDF, DOCX, TXT, MD)</span>
             </label>
             <span className="text-[9px] uppercase tracking-widest bg-[#F5F2EE] border border-[#121212]/20 text-[#121212] px-2 py-0.5 font-bold flex items-center">
               <Sparkles className="h-3 w-3 mr-1" /> Gemini Evaluation Engine
             </span>
           </div>
-          <textarea
-            value={formData.resumeText}
-            onChange={(e) => setFormData({ ...formData, resumeText: e.target.value })}
-            rows={12}
-            className="w-full p-4 text-xs font-mono rounded-none border border-[#121212] focus:outline-none focus:bg-[#F5F2EE]/30 transition-all bg-[#FDFCFB] resize-y leading-relaxed"
-            placeholder="Paste your clean text resume here..."
-            required
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleUploadFile(file);
+            }}
           />
+
+          {formData.resumeText ? (
+            <div className="border border-[#121212] bg-[#F5F2EE]/50 p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start space-x-3 min-w-0">
+                  <div className="p-2.5 bg-[#121212] text-white flex-shrink-0">
+                    <FileText className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-mono font-bold text-[#121212] truncate">
+                      {formData.resumeFileName || "Uploaded Resume"}
+                    </p>
+                    <p className="text-[11px] text-[#706B65] font-serif italic mt-0.5">
+                      {formData.resumeUploadedAt
+                        ? `Uploaded ${new Date(formData.resumeUploadedAt).toLocaleString()} • ${formData.resumeText.length.toLocaleString()} characters extracted`
+                        : `${formData.resumeText.length.toLocaleString()} characters ready`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPreview((p) => !p)}
+                    className="px-3 py-2 border border-[#121212]/40 hover:border-[#121212] bg-[#FDFCFB] text-[10px] font-bold uppercase tracking-wider inline-flex items-center space-x-1.5 transition-all"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>{showPreview ? "Hide Text" : "Preview"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-2 border border-[#121212] bg-[#FDFCFB] hover:bg-[#121212] hover:text-white text-[10px] font-bold uppercase tracking-wider inline-flex items-center space-x-1.5 transition-all disabled:opacity-50"
+                  >
+                    {isUploading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                    <span>{isUploading ? "Processing..." : "Replace"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={handleRemoveResume}
+                    className="px-3 py-2 border border-rose-700/40 hover:border-rose-700 text-rose-800 hover:bg-rose-50 bg-[#FDFCFB] text-[10px] font-bold uppercase tracking-wider inline-flex items-center space-x-1.5 transition-all disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+
+              {showPreview && (
+                <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words p-4 bg-[#FDFCFB] border border-[#121212]/20 text-[11px] font-mono text-[#121212] leading-relaxed">
+                  {formData.resumeText}
+                </pre>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file) handleUploadFile(file);
+              }}
+              className={`w-full border border-dashed p-10 text-center transition-all flex flex-col items-center justify-center space-y-3 ${
+                isDragging
+                  ? "border-[#121212] bg-[#F5F2EE]"
+                  : "border-[#121212]/50 hover:border-[#121212] bg-[#F5F2EE]/30 hover:bg-[#F5F2EE]/70"
+              } disabled:opacity-60`}
+            >
+              <div className="p-3 bg-[#121212] text-white">
+                {isUploading ? (
+                  <RefreshCw className="h-5 w-5 animate-spin" />
+                ) : (
+                  <Upload className="h-5 w-5" />
+                )}
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs uppercase tracking-[0.18em] font-bold text-[#121212]">
+                  {isUploading ? "Extracting text from resume..." : "Drop your resume here or click to upload"}
+                </p>
+                <p className="text-[11px] text-[#706B65] font-serif italic">
+                  Accepts PDF, DOCX, TXT, or MD up to 10 MB
+                </p>
+              </div>
+            </button>
+          )}
+
+          {uploadError && (
+            <div className="flex items-start space-x-2 border border-rose-700 bg-rose-50/50 px-3.5 py-2.5 text-xs text-rose-800 font-serif italic">
+              <AlertCircle className="h-4 w-4 text-rose-700 flex-shrink-0 mt-0.5" />
+              <span>{uploadError}</span>
+            </div>
+          )}
         </div>
 
         <p className="text-[11px] text-[#706B65] font-serif italic border-t border-[#121212]/10 pt-4">

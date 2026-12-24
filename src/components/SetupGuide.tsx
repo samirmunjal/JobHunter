@@ -146,7 +146,7 @@ export default function SetupGuide({ onNavigate }: SetupGuideProps) {
         <ol className="list-decimal pl-5 space-y-1.5 text-xs text-[#121212]/85 leading-relaxed font-sans">
           <li>Enter your <strong>Full Name</strong> and <strong>Notification Email</strong>.</li>
           <li>Select preset <strong>Target Locations</strong> (<span className="font-mono text-[11px]">Remote</span>, <span className="font-mono text-[11px]">SF Bay Area</span>, <span className="font-mono text-[11px]">Utah</span>) or add custom cities/countries.</li>
-          <li>Paste your plain-text or Markdown <strong>Resume Text</strong>.</li>
+          <li>Upload your resume document (<span className="font-mono text-[11px]">PDF</span>, <span className="font-mono text-[11px]">DOCX</span>, <span className="font-mono text-[11px]">TXT</span>, or <span className="font-mono text-[11px]">MD</span>, up to 10 MB).</li>
           <li><em>Optional:</em> Enter <strong>Search Keywords</strong> — or leave it blank so Gemini derives your target role directly from your resume and updates the page headline automatically.</li>
           <li><em>Optional:</em> Edit the <strong>Matching Prompt</strong> to steer how Gemini prioritizes, scores, and critiques listings. Use <strong>Reset Default</strong> anytime to restore the baseline rubric.</li>
           <li>Click <strong>Save Profile</strong>. Your digest destination email auto-fills from your notification email on first save.</li>

@@ -2,6 +2,8 @@ export interface UserProfile {
   name: string;
   email: string;
   resumeText: string;
+  resumeFileName?: string;
+  resumeUploadedAt?: string | null;
   locations: string[];
   digestFrequency: 'daily' | 'weekly' | 'off';
   digestEmail: string;

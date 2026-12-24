@@ -4,8 +4,18 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import multer from "multer";
+import mammoth from "mammoth";
+import * as pdfParseNs from "pdf-parse";
+
+const pdfParseMod: any = (pdfParseNs as any)?.default || pdfParseNs;
 
 dotenv.config();
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }
+});
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -29,6 +39,8 @@ const DEFAULT_STORE = {
     name: "",
     email: "",
     resumeText: "",
+    resumeFileName: "",
+    resumeUploadedAt: null as string | null,
     locations: ["Remote"],
     digestFrequency: "off",
     digestEmail: "",
@@ -57,6 +69,8 @@ function getStore() {
       if (!data.profile.discardedKeys) data.profile.discardedKeys = [];
       if (data.profile.matchingPrompt === undefined) data.profile.matchingPrompt = DEFAULT_MATCHING_PROMPT;
       if (data.profile.derivedRoleTitle === undefined) data.profile.derivedRoleTitle = "";
+      if (data.profile.resumeFileName === undefined) data.profile.resumeFileName = "";
+      if (data.profile.resumeUploadedAt === undefined) data.profile.resumeUploadedAt = null;
     }
     return data;
   } catch (error) {
@@ -119,10 +133,145 @@ async function deriveRoleTitleFromResume(resumeText: string): Promise<string> {
   }
 }
 
+async function extractResumeTextFromFile(file: Express.Multer.File): Promise<string> {
+  const originalName = (file.originalname || "").toLowerCase();
+  const ext = path.extname(originalName);
+  const mime = (file.mimetype || "").toLowerCase();
+
+  if (ext === ".txt" || ext === ".md" || mime === "text/plain" || mime === "text/markdown") {
+    return file.buffer.toString("utf8").trim();
+  }
+
+  if (
+    ext === ".docx" ||
+    mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  ) {
+    const result = await mammoth.extractRawText({ buffer: file.buffer });
+    return (result.value || "").trim();
+  }
+
+  if (ext === ".pdf" || mime === "application/pdf") {
+    // 1. Fast local text extraction (works without consuming Gemini quota/credits)
+    try {
+      const PDFParseCtor = pdfParseMod?.PDFParse;
+      if (typeof PDFParseCtor === "function") {
+        const parser = new PDFParseCtor({ data: new Uint8Array(file.buffer) });
+        try {
+          const parsed = await parser.getText();
+          const localText = String(parsed?.text || "").trim();
+          if (localText.length >= 20) {
+            return localText;
+          }
+        } finally {
+          await parser.destroy?.().catch(() => {});
+        }
+      } else if (typeof pdfParseMod === "function") {
+        const parsed = await pdfParseMod(file.buffer);
+        const localText = String(parsed?.text || "").trim();
+        if (localText.length >= 20) {
+          return localText;
+        }
+      }
+    } catch (localErr) {
+      console.warn("Local PDF parse failed, falling back to Gemini:", (localErr as Error)?.message || localErr);
+    }
+
+    // 2. Fallback for scanned / image-only PDFs via Gemini multimodal document parsing
+    const ai = getGeminiClient();
+    const interaction = await ai.interactions.create({
+      model: "gemini-3.5-flash-lite",
+      input: [
+        {
+          type: "document",
+          mime_type: "application/pdf",
+          data: file.buffer.toString("base64")
+        },
+        {
+          type: "text",
+          text: "Extract the full plain text of this resume accurately, preserving headings, roles, dates, bullet points, metrics, skills, education, and links. Output only the extracted resume text with no extra commentary."
+        }
+      ],
+      generation_config: { thinking_level: "minimal" },
+      store: false
+    });
+    return String(interaction.output_text || "").trim();
+  }
+
+  throw Object.assign(
+    new Error("Unsupported file type. Please upload a PDF, DOCX, TXT, or MD file."),
+    { status: 400 }
+  );
+}
+
+// POST profile/resume (upload and parse resume document)
+app.post("/api/profile/resume", upload.single("resume"), async (req, res) => {
+  const file = req.file;
+  if (!file) {
+    return res.status(400).json({ success: false, error: "Please select a resume document to upload." });
+  }
+
+  try {
+    const extractedText = await extractResumeTextFromFile(file);
+    if (!extractedText) {
+      return res.status(400).json({
+        success: false,
+        error: "Could not extract any readable text from that document. Please upload a text-based PDF, DOCX, TXT, or MD file."
+      });
+    }
+
+    const store = getStore();
+    const prevDerived = String(store.profile.derivedRoleTitle || "").trim();
+    const prevKeywords = String(store.profile.searchKeywords || "").trim();
+    const derivedRoleTitle = await deriveRoleTitleFromResume(extractedText);
+
+    // Update searchKeywords automatically if blank or if it was previously auto-derived
+    const shouldUpdateKeywords = !prevKeywords || (prevDerived && prevKeywords.toLowerCase() === prevDerived.toLowerCase());
+
+    store.profile = {
+      ...store.profile,
+      resumeText: extractedText,
+      resumeFileName: path.basename(file.originalname || "resume"),
+      resumeUploadedAt: new Date().toISOString(),
+      derivedRoleTitle,
+      searchKeywords: shouldUpdateKeywords ? (derivedRoleTitle || prevKeywords) : prevKeywords
+    };
+
+    saveStore(store);
+    res.json({ success: true, profile: store.profile });
+  } catch (err: any) {
+    console.error("Resume upload failed:", err?.message || err);
+    if (err?.status === 400) {
+      return res.status(400).json({ success: false, error: err.message });
+    }
+    const { status, message } = formatGeminiError(err);
+    res.status(status).json({ success: false, error: message });
+  }
+});
+
+// DELETE profile/resume (clear uploaded resume)
+app.delete("/api/profile/resume", (req, res) => {
+  const store = getStore();
+  const prevDerived = String(store.profile.derivedRoleTitle || "").trim();
+  const prevKeywords = String(store.profile.searchKeywords || "").trim();
+  const clearKeywords = Boolean(prevDerived && prevKeywords.toLowerCase() === prevDerived.toLowerCase());
+
+  store.profile = {
+    ...store.profile,
+    resumeText: "",
+    resumeFileName: "",
+    resumeUploadedAt: null,
+    derivedRoleTitle: "",
+    searchKeywords: clearKeywords ? "" : prevKeywords
+  };
+
+  saveStore(store);
+  res.json({ success: true, profile: store.profile });
+});
+
 // POST profile
 app.post("/api/profile", async (req, res) => {
   const store = getStore();
-  const { name, email, resumeText, locations, digestFrequency, digestEmail, searchKeywords, matchingPrompt, discardedUrls, discardedKeys } = req.body;
+  const { name, email, resumeText, resumeFileName, resumeUploadedAt, locations, digestFrequency, digestEmail, searchKeywords, matchingPrompt, discardedUrls, discardedKeys } = req.body;
 
   const nextResume = resumeText !== undefined ? String(resumeText) : String(store.profile.resumeText || "");
   const resumeChanged = nextResume.trim() !== String(store.profile.resumeText || "").trim();
@@ -141,6 +290,8 @@ app.post("/api/profile", async (req, res) => {
     name: name !== undefined ? name : store.profile.name,
     email: email !== undefined ? email : store.profile.email,
     resumeText: nextResume,
+    resumeFileName: resumeFileName !== undefined ? resumeFileName : (store.profile.resumeFileName || ""),
+    resumeUploadedAt: resumeUploadedAt !== undefined ? resumeUploadedAt : (store.profile.resumeUploadedAt || null),
     locations: locations !== undefined ? locations : store.profile.locations,
     digestFrequency: digestFrequency !== undefined ? digestFrequency : store.profile.digestFrequency,
     digestEmail: digestEmail !== undefined ? digestEmail : (email || store.profile.digestEmail),
@@ -1035,6 +1186,10 @@ app.post("/api/digests/trigger", async (req, res) => {
 
 // Return JSON for any unexpected /api errors instead of HTML
 app.use("/api", (err: any, _req: any, res: any, _next: any) => {
+  if (err instanceof multer.MulterError) {
+    const msg = err.code === "LIMIT_FILE_SIZE" ? "Resume file is too large (max 10 MB)." : err.message;
+    return res.status(400).json({ success: false, error: msg });
+  }
   console.error("Unhandled API error:", err?.message || err);
   res.status(err?.status || 500).json({ success: false, error: err?.message || "Unexpected server error." });
 });
